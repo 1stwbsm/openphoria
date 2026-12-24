@@ -28,13 +28,14 @@ Click to punch, drag a ragdoll or a thing to pull it, drag the background to loo
 | Key | |
 |---|---|
 | W A S D, Shift | walk, run |
+| Space | jump |
 | E | press the button you stand next to |
 | R | go limp, and back to the strength that is set |
 | N | spawn another ragdoll, up to eight |
 | Backspace | put everything and everyone back |
 | T, 1 to 6, 0 | teleport to the tube slide, brick slide, long stairs, giant steps, spiral stairs, concrete drop, pool drop, playground |
 | V | detach the camera: W A S D fly it, E and Q move it up and down, Shift makes it faster, the wheel changes the speed. V again returns to the ragdoll |
-| Space, F | throw a ball, shove your own ragdoll |
+| B, F | throw a ball, shove your own ragdoll |
 | G, P | slow motion, pause |
 
 With more than one ragdoll, each has a card with its portrait. The camera and the keys follow the one whose card you click.
@@ -51,6 +52,8 @@ strongest connections at that moment, and what it decides for each joint. Orange
 `examples/web/walker.js` lays walking over them. Nothing pushes the character along: it plans footsteps, and the leg on the ground
 carries the weight and drives the body forward through the grip of the foot. The only outside help is a weak torque that
 keeps the hips and chest upright. A hard hit takes that away, and the character falls and gets up as usual.
+A jump works the same way: it crouches, pushes off with its feet, draws up its legs and gives way as it lands. While running it
+first waits for a foot to come down in front. Below two thirds of its strength it stays on the ground.
 The map, with its slides, stairs, bricks, pool and buttons, is in `examples/web/scenes.js`.
 
 ### A copy that runs anywhere

@@ -356,7 +356,7 @@ function bindControls() {
   $('impulse').oninput = showSettings;
   $('strength').oninput = () => { ragdoll.power = $('strength').valueAsNumber; setLimp(false); };
   const buttons = {
-    ball: throwBall, reset, shove: shoveChest, prompt: use, spawn, free: () => setFree(!free),
+    jump: () => ragdoll.jump(), ball: throwBall, reset, shove: shoveChest, prompt: use, spawn, free: () => setFree(!free),
     limp: () => setLimp(!ragdoll.limp), slow: () => setSlow(!slow), pause: () => setPaused(!paused), load: () => $('file').click(),
   };
   const places = [...PLACES, START];
@@ -371,13 +371,13 @@ function bindControls() {
   for (const [id, action] of Object.entries(buttons)) {
     $(id).onclick = (event) => {
       action();
-      if (event.detail) canvas.focus({ preventScroll: true });  // clicked, so Space goes on throwing balls
+      if (event.detail) canvas.focus({ preventScroll: true });  // clicked, so Space goes on making it jump
     };
   }
   $('file').onchange = async () => { await loadFile($('file').files[0]); $('file').value = ''; };
 
   const keys = {
-    ' ': throwBall, r: buttons.limp, e: use, Backspace: reset, g: buttons.slow, p: buttons.pause, f: shoveChest, n: spawn, v: buttons.free,
+    ' ': buttons.jump, b: throwBall, r: buttons.limp, e: use, Backspace: reset, g: buttons.slow, p: buttons.pause, f: shoveChest, n: spawn, v: buttons.free,
     ...Object.fromEntries(places.map((place) => [place.key, () => teleport(place)])),
   };
   const canvasKeys = {

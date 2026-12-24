@@ -23,7 +23,7 @@ function hasher() {
   return { put, get: () => h.toString(16).padStart(16, '0') };
 }
 
-const native = new Map(readFileSync(nativeOutput, 'utf8').split('\n').filter((l) => l.startsWith('hash ')).map((l) => l.split(' ').slice(1)));
+const native = new Map(readFileSync(nativeOutput, 'utf8').split(/\r?\n/).filter((l) => l.startsWith('hash ')).map((l) => l.split(' ').slice(1)));
 
 function compare(file, glb, map) {  // the same sequence as testRig in rig_test.cpp
   const r = Rig.fromGlb(glb, map), { put, get } = hasher();

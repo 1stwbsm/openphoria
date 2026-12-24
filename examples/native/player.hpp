@@ -57,6 +57,8 @@ class Player : public Ragdoll {
   // Hits what is at a point of a body of the world, or with body -1 at a point in the world, after turning and stepping
   // up to it if need be. force: N s
   void punch(int body, V3 point, double force);
+  void jump() { eager_ = 0.7; }               // as soon as it stands on its feet; it needs two thirds of its strength
+  bool jumping() const { return leap_ != Leap::None; }
   void calmDown() { punching_ = false; }      // forgets the punch
   bool landed = false;                        // a punch hit something at `mark`; for whoever wants to show it
   V3 mark;
@@ -78,6 +80,8 @@ class Player : public Ragdoll {
   bool punching_ = false;
   struct { int body, arm; V3 point; double force, wait, time; bool done; } punch_{};
   int fist_ = 1;
+  enum class Leap { None, Crouch, Thrust, Air, Land } leap_ = Leap::None;
+  double leapTime_ = 0, eager_ = 0;   // seconds in that phase, and for which a jump asked for too early is remembered
 
   int addProp(const Prop& prop);
   V3 punchGoal() const { return punch_.body < 0 ? punch_.point : add(world.pos(punch_.body), qrot(world.rot(punch_.body), punch_.point)); }
@@ -89,8 +93,12 @@ class Player : public Ragdoll {
   void soak(int body, double lift);
   bool onStairs() const;
   bool stepsAhead() const;
-  void aim(int bone, V3 goal, double gain, const V3* effort = nullptr);
+  void aim(int bone, V3 goal, double gain, const V3* effort, double weight);
+  void aim(int bone, V3 goal, double gain, const V3* effort = nullptr) { aim(bone, goal, gain, effort, gait_); }
   void stride();
+  bool onFeet() const { return world.touching[size_t(first_ + FOOT_L)] || world.touching[size_t(first_ + FOOT_R)]; }
+  bool readyToJump() const;
+  void leap();
   void steady();
 };
 

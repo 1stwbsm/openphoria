@@ -11,6 +11,7 @@ constexpr double SLICK = 0.05, UPRIGHT = 20, DAMP = 2.2, OUTSIDE = 0.3, DRIVE = 
 constexpr double SWEEP = 0.06, PLACE = 0.1, SIDE = 0.36, WIDTH = 0.05, LANDED = 0.85, HOLD = 0.5, FADE = 0.8, ON_STEPS = 1, AHEAD = 0.4;
 constexpr double TURN = 4, BRAKE = 0.9, REACT = 0.6, STUN = 0.7, HIP = 0.945, PUSH_UP = 0.03, MAX_STEP_UP = 0.3, AFLOAT = 0.93;
 constexpr double COCK = 0.1, SWING = 0.24, BACK = 0.22, EXTRA = 0.12, HASTE = 3, CALM = 6, PUSH = 30;
+constexpr double LEAP = 3, DIP = 0.24, SPRING = 24, SPRING_RUNNING = 60, CROUCH = 0.26, CROUCH_RUNNING = 0.1, ABSORB = 0.5, STRAIN = 3, PLANT = 0.02;
 
 double approach(double value, double goal, double step) { return clamp(goal, value - step, value + step); }
 double wrap(double angle) { return angle - 2 * PI * std::floor(angle / (2 * PI) + 0.5); }
@@ -239,12 +240,14 @@ void Player::place(V3 feet, double yaw) {
   heading_ = yaw;
   speed_ = pace_ = phase_ = gait_ = help_ = stun_ = react_ = rough_ = veer_ = 0;
   punching_ = false;
+  leap_ = Leap::None;
+  eager_ = 0;
 }
 
 void Player::push(int bone, V3 point, V3 impulse) {
   hit(bone, point, impulse);
   double jolt = len(impulse) / mass_;
-  if (jolt > 1.6) stun_ = STUN;
+  if (jolt > 1.6) { stun_ = STUN; leap_ = Leap::None; }
   if (jolt > 0.3) react_ = REACT;
 }
 
@@ -259,7 +262,16 @@ void Player::drive() {
   double wanted = mode == Mode::Balance ? std::hypot(goX, goZ) : 0;
   stun_ = std::max(0.0, stun_ - DT);
   react_ = std::max(0.0, react_ - DT);
-  if (mode != Mode::Balance) speed_ = gait_ = help_ = 0;
+  if (mode != Mode::Balance) { speed_ = gait_ = help_ = 0; leap_ = Leap::None; }
+  eager_ = std::max(0.0, eager_ - DT);
+  if (eager_ > 0 && leap_ == Leap::None && mode == Mode::Balance && react_ == 0 && strength > 0.65 && onFeet() && readyToJump()) {
+    if (gait_ == 0) {
+      V3 look = qrot(qyaw(world.rot(first_ + PELVIS)), {0, 0, 1});
+      heading_ = atan2d(look.x, look.z);
+    }
+    eager_ = leapTime_ = 0;
+    leap_ = Leap::Crouch;
+  }
   if (wanted > 0.05 && gait_ == 0 && react_ == 0) {
     V3 look = qrot(qyaw(world.rot(first_ + PELVIS)), {0, 0, 1});
     heading_ = atan2d(look.x, look.z);
@@ -276,7 +288,7 @@ void Player::drive() {
     veer_ = clamp(veer_ - HOLD * aside * DT, -0.5, 0.5);
     double turn = wrap(course + veer_ - heading_);
     // brake before turning right round
-    double rate = std::fabs(turn) > 2.2 && pace_ > BRAKE * std::sqrt(leg_) ? 0 : TURN * DT;
+    double rate = leap_ != Leap::None || (std::fabs(turn) > 2.2 && pace_ > BRAKE * std::sqrt(leg_)) ? 0 : TURN * DT;
     heading_ = wrap(heading_ + clamp(turn, -rate, rate));
     ahead = std::max(0.15, std::cos(turn));
   }
@@ -292,7 +304,8 @@ void Player::drive() {
   double next = world.groundAt(mad(pelvis, facing(heading_), AHEAD * leg_)).y;
   if (rough_ > 0 && under - next < MAX_STEP_UP * leg_) under = std::min(under, next);
   floor_ = help_ > 0 ? floor_ + (under - floor_) * 0.2 : under;  // stairs feel like a ramp to the hips
-  if (gait_ > 0) stride();
+  if (leap_ != Leap::None) { help_ = 1; floor_ = under; leap(); }
+  else if (gait_ > 0) stride();
   if (help_ > 0) steady();
   else balance_ = {0, 0, 0};
   if (punching_ && (punch_.time > 0 || !coming)) strike();
@@ -437,14 +450,14 @@ bool Player::stepsAhead() const {
 }
 
 // `effort` is a world torque that the motor gives besides holding the pose
-void Player::aim(int bone, V3 goal, double gain, const V3* effort) {
+void Player::aim(int bone, V3 goal, double gain, const V3* effort, double weight) {
   const BoneDef& d = rig.skel.bones[bone];
   Joint& j = world.joints[size_t(joint0_ + bone - 1)];
   V3 target{clamp(goal.x, d.min.x, d.max.x), clamp(goal.y, d.min.y, d.max.y), clamp(goal.z, d.min.z, d.max.z)};
   if (effort) target = add(target, mul(qrotInv(world.rot(j.a), *effort), strength / (d.stiffness * gain * std::max(strength, 0.1))));
-  j.target = lerp(j.target, target, gait_);
-  j.kp += (d.stiffness * gain * strength - j.kp) * gait_;
-  j.kd += (d.stiffness * (0.012 + 0.06 * gain * strength) - j.kd) * gait_;
+  j.target = lerp(j.target, target, weight);
+  j.kp += (d.stiffness * gain * strength - j.kp) * weight;
+  j.kd += (d.stiffness * (0.012 + 0.06 * gain * strength) - j.kd) * weight;
 }
 
 void Player::stride() {
@@ -526,6 +539,106 @@ void Player::stride() {
   aim(HEAD, {0, -twist, 0}, 1);
 }
 
+// Someone who runs waits until a foot has just come down in front
+bool Player::readyToJump() const {
+  if (gait_ == 0 || speed_ < 0.3) return true;
+  for (int side = 0; side < 2; side++) {
+    double p = std::fmod(phase_ + side * 0.5, 1.0);
+    if (p > PLANT && p < PLANT + 0.14 && world.touching[size_t(first_ + (side ? FOOT_R : FOOT_L))]) return true;
+  }
+  return false;
+}
+
+// Crouches, pushes off with the feet, draws the legs up, and gives way when it lands
+void Player::leap() {
+  const BoneDef* bones = rig.skel.bones;
+  const int thighs[2] = {THIGH_L, THIGH_R}, arms[2] = {UPPER_ARM_L, UPPER_ARM_R};
+  bool running = speed_ > 0.3;
+  double leg = leg_, push = running ? SPRING_RUNNING : SPRING, quick = std::sqrt(leg), high = LEAP * quick * std::min(0.4 + 0.6 * strength, 1.0);
+  double dip = (running ? CROUCH_RUNNING : CROUCH) * quick, absorb = ABSORB * quick;
+  V3 now = comVelocity(), ahead = facing(heading_), left{ahead.z, 0, -ahead.x}, pelvis = pivot(PELVIS), center = centerOfMass();
+  double height = pelvis.y - floor_;
+  auto next = [&](Leap phase) { leap_ = phase; leapTime_ = 0; };
+  leapTime_ += DT;
+  if (leap_ == Leap::Crouch && leapTime_ > dip) next(Leap::Thrust);
+  else if (leap_ == Leap::Thrust && (now.y > high - 0.5 * push * DT || (!onFeet() && now.y > 0.5 * high) || leapTime_ > 0.4)) next(Leap::Air);
+  else if (leap_ == Leap::Air && leapTime_ > 0.1 && onFeet() && now.y < 0.5) next(Leap::Land);
+  else if (leap_ == Leap::Air && leapTime_ > 9) { leap_ = Leap::None; return; }
+  else if (leap_ == Leap::Land && leapTime_ > (running ? 0.1 * quick : absorb)) {
+    phase_ = dot(pivot(FOOT_L), ahead) > dot(pivot(FOOT_R), ahead) ? 0.05 : 0.55;  // goes on with the foot in front on the ground
+    pace_ = clamp(dot(now, ahead), 0, 3);
+    leap_ = Leap::None;
+    return;
+  }
+  const double time = leapTime_;
+  const bool crouch = leap_ == Leap::Crouch, thrust = leap_ == Leap::Thrust, air = leap_ == Leap::Air, land = leap_ == Leap::Land;
+  bool planted[2];
+  for (int side = 0; side < 2; side++) planted[side] = !air && world.touching[size_t(first_ + thighs[side] + 2)];
+  int feet = planted[0] + planted[1];
+
+  // the push of the legs together, per kilogram
+  V3 force;
+  double sink = 0;  // how far the hips have yet to go down
+  if (feet) {
+    double low = stand_ * (crouch ? 1 - DIP * std::min(time / dip, 1.0) : 0.8 + 0.17 * std::min(time / absorb, 1.0));
+    double rise = thrust ? push : clamp(120 * (low - height) - (crouch ? 14 : 16) * now.y, crouch ? -9 : -4, 22);
+    sink = thrust ? -0.12 * leg : clamp(height - low, -0.15 * leg, 0.15 * leg);
+    // stay over the feet, or keep the speed
+    V3 base;
+    for (int side = 0; side < 2; side++) if (planted[side]) base = add(base, pivot(thighs[side] + 2));
+    base = mul(base, 1.0 / feet);
+    double lean = running ? 0 : clamp(dot(sub(center, base), ahead) - 0.05 * leg, -0.1, 0.1), aside = running ? 0 : clamp(dot(sub(center, base), left), -0.1, 0.1);
+    double along = clamp((thrust ? 2 : 1) * DRIVE * (speed_ - dot(now, ahead)) - 40 * lean, -THRUST, thrust ? 3 * THRUST : THRUST);
+    double across = clamp(-6 * dot(now, left) - 40 * aside, -THRUST, THRUST);
+    force = add(add(mul(ahead, along), mul(left, across)), {0, std::max(world.gravity + rise, 0.0), 0});
+  }
+
+  V3 tilt = qrot(world.rot(first_ + PELVIS), {0, 1, 0});
+  double pitch = -dot(tilt, ahead), roll = -dot(tilt, left);
+  for (int side = 0; side < 2; side++) {
+    int thigh = thighs[side], shin = thigh + 1, foot = thigh + 2;
+    V3 hip = pivot(thigh);
+    if (!planted[side]) {
+      // draw the legs up, and stretch them to where the feet will land
+      double soil = -1e300;
+      for (double d : {-0.25, 0.0, 0.25, 0.5}) soil = std::max(soil, world.groundAt(mad(hip, ahead, d * leg)).y);
+      double ground = pelvis.y - soil - stand_, soon = now.y < 0 ? clamp(1 - (ground + now.y * 0.16) / (0.12 * leg), 0, 1) : 0;
+      double tuck = air ? std::min(time / 0.12, 1.0) * (1 - soon) : 0, fore = clamp(0.2 * dot(now, ahead) / leg, -0.6, 0.6);
+      aim(thigh, {-(0.12 + fore + 1.1 * tuck + (side ? 0 : 0.2 * tuck * std::min(speed_, 1.0))) + pitch, 0, (side ? -1 : 1) * WIDTH - roll}, 1, nullptr, 1);
+      aim(shin, {0.25 + 1.6 * tuck, 0, 0}, 1, nullptr, 1);
+      aim(foot, {thrust ? 0.5 : -0.12 + 0.3 * tuck, 0, 0}, 1, nullptr, 1);
+      continue;
+    }
+    double l1 = len(sub(bones[shin].pos, bones[thigh].pos)), l2 = len(sub(bones[foot].pos, bones[shin].pos));
+    V3 knuckle = pivot(shin), ankle = pivot(foot), way = sub(ankle, hip);
+    // the feet stay where they are while the hips move; for the push the muscles give all they have
+    double reach = dot(way, ahead), down = std::max(-way.y - sink, 0.3 * leg), r = clamp(std::hypot(reach, down), 0.4 * (l1 + l2), 0.995 * (l1 + l2));
+    double knee = PI - acosd((l1 * l1 + l2 * l2 - r * r) / (2 * l1 * l2)), forward = atan2d(reach, down) + acosd((l1 * l1 + r * r - l2 * l2) / (2 * l1 * r));
+    double across = atan2d(dot(way, left), down);
+    V3 share = mul(force, mass_ / feet), toe = mul(ahead, 0.6 * len(sub(bones[foot].tip, bones[foot].pos)));
+    V3 hipEffort = sub(cross(sub(hip, ankle), share), mul(balance_, 1.0 / feet)), kneeEffort = cross(sub(knuckle, ankle), share), footEffort = cross(mul(toe, -1), share);
+    aim(thigh, {-forward + pitch, 0, across - roll}, 1.3, &hipEffort, 1);
+    aim(shin, {knee, 0, 0}, 1.3, &kneeEffort, 1);
+    aim(foot, {forward - knee, 0, -across}, 1, thrust ? &footEffort : nullptr, 1);
+    for (int bone : {thigh, shin, foot}) {
+      Joint& j = world.joints[size_t(joint0_ + bone - 1)];
+      j.maxTorque = bones[bone].torque * STRAIN * strength;
+      if (thrust) j.kd = bones[bone].stiffness * 0.012;
+    }
+  }
+
+  // the arms swing back, then up, and out for balance
+  double lift = crouch ? 0.7 * std::min(time / 0.2, 1.0) : thrust ? -1.5 : air ? -0.9 : -0.4 * (1 - std::min(time / 0.3, 1.0));
+  for (int arm : arms) {
+    V3 rest = bones[arm].rest;
+    aim(arm, {bones[UPPER_ARM_L].rest.x + lift, rest.y, rest.z * (1.1 - (air ? 0.55 : 0))}, 0.6, nullptr, 1);
+    aim(arm + 1, {bones[arm + 1].rest.x - 0.4, 0, 0}, 0.5, nullptr, 1);
+  }
+  double bend = crouch ? 0.2 * std::min(time / 0.2, 1.0) : air ? 0.08 : land ? 0.12 * (1 - std::min(time / absorb, 1.0)) : 0;
+  for (int bone : {ABDOMEN, CHEST}) aim(bone, {bend, 0, 0}, 1.2, nullptr, 1);
+  aim(HEAD, {-bend, 0, 0}, 1, nullptr, 1);
+}
+
 // The torques that keep the trunk upright and turn it: a part comes from outside, the rest from the planted legs.
 void Player::steady() {
   double help = help_ * strength, size = mass_ * leg_ * leg_;
@@ -538,7 +651,7 @@ void Player::steady() {
     V3 spin = world.ang(first_ + bone);
     size_t body = size_t(first_ + bone);
     V3 torque = mad(mul(cross(up, wish), UPRIGHT), spin, -DAMP);
-    torque.y = bone == PELVIS ? clamp(9 * turn, -8, 8) * gait_ - 1.3 * spin.y : 0;
+    torque.y = bone == PELVIS ? clamp(9 * turn, -8, 8) * (leap_ != Leap::None ? 1 : gait_) - 1.3 * spin.y : 0;
     V3 impulse = mul(torque, OUTSIDE * size * share * help * DT);
     const double* iw = &world.iw[body * 9];
     for (size_t i = 0; i < 3; i++) world.w[body * 3 + i] += iw[i * 3] * impulse.x + iw[i * 3 + 1] * impulse.y + iw[i * 3 + 2] * impulse.z;

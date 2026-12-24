@@ -49,6 +49,7 @@
   input { accent-color: var(--accent); }
   output { color: var(--muted); font-variant-numeric: tabular-nums; }
   button:disabled { opacity: 0.5; cursor: default; }
+  #spawn { grid-column: 1 / -1; }
   #buttons button, #places button { padding: 3px 4px; white-space: nowrap; }
   #crew { position: sticky; bottom: -12px; background: var(--panel); padding: 1px 0 10px; margin-bottom: -10px; }
   #cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
@@ -77,7 +78,7 @@
     #status { margin: 0; }
     #buttons { grid-template-columns: repeat(4, 1fr); }
     #buttons button { min-height: 40px; padding: 3px; }
-    #buttons #spawn { grid-column: span 3; }
+    #buttons #spawn { grid-column: span 2; }
     #buttons #shove, #buttons #free, kbd { display: none; }
     #cards { grid-template-columns: repeat(8, 1fr); }
     details { margin-top: 6px; }
@@ -96,20 +97,21 @@
     <div id="status">loading…</div>
   </header>
   <div id="buttons">
-    <button id="ball">Ball <kbd>Space</kbd></button>
+    <button id="jump">Jump <kbd>Space</kbd></button>
+    <button id="ball">Ball <kbd>B</kbd></button>
     <button id="reset">Reset <kbd>⌫</kbd></button>
     <button id="slow" aria-pressed="false">Slow <kbd>G</kbd></button>
     <button id="pause" aria-pressed="false">Pause <kbd>P</kbd></button>
     <button id="shove">Shove <kbd>F</kbd></button>
     <button id="limp" aria-pressed="false">Go limp <kbd>R</kbd></button>
     <button id="free" aria-pressed="false">Free camera <kbd>V</kbd></button>
-    <button id="spawn" title="Spawn another ragdoll">Spawn <kbd>N</kbd></button>
+    <button id="spawn">Spawn another ragdoll <kbd>N</kbd></button>
   </div>
   <h2>Teleport</h2>
   <div id="places"></div>
   <details>
     <summary>Help</summary>
-    <p id="help"><b>W A S D</b> walk, with <b>Shift</b> run. <b>E</b> presses the button you stand at. <b>R</b> lets the ragdoll go limp and back. <b>Backspace</b> puts everything and everyone back. The coloured gates lead to the same places as the Teleport buttons. Click or tap to punch: a ragdoll or an object that is close, or the air. Drag them to pull. Drag the background, right-drag or use two fingers to orbit. Scroll or pinch to zoom. <b>V</b> detaches the camera: then <b>W A S D</b> fly it, <b>E</b> and <b>Q</b> move it up and down, <b>Shift</b> makes it faster, dragging looks around and scrolling changes the speed. <b>V</b> again goes back to the ragdoll.</p>
+    <p id="help"><b>W A S D</b> walk, with <b>Shift</b> run. <b>Space</b> jumps, <b>B</b> throws a ball. <b>E</b> presses the button you stand at. <b>R</b> lets the ragdoll go limp and back. <b>Backspace</b> puts everything and everyone back. The coloured gates lead to the same places as the Teleport buttons. Click or tap to punch: a ragdoll or an object that is close, or the air. Drag them to pull. Drag the background, right-drag or use two fingers to orbit. Scroll or pinch to zoom. <b>V</b> detaches the camera: then <b>W A S D</b> fly it, <b>E</b> and <b>Q</b> move it up and down, <b>Shift</b> makes it faster, dragging looks around and scrolling changes the speed. <b>V</b> again goes back to the ragdoll.</p>
   </details>
   <details id="settings">
     <summary>Settings</summary>

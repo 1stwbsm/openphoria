@@ -288,7 +288,8 @@ class Demo {
     const ImGuiIO& io = ImGui::GetIO();
     if (io.WantTextInput) return;
     auto pressed = [](ImGuiKey key) { return ImGui::IsKeyPressed(key, false); };
-    if (pressed(ImGuiKey_Space)) throwBall();
+    if (pressed(ImGuiKey_Space)) player_->jump();
+    if (pressed(ImGuiKey_B)) throwBall();
     if (pressed(ImGuiKey_R)) crew_->limp(*player_, !player_->limp);
     if (pressed(ImGuiKey_E) && !free_) use();
     if (pressed(ImGuiKey_V)) setFree(!free_);
@@ -467,7 +468,8 @@ class Demo {
       if (on) ImGui::PopStyleColor();
       return clicked;
     };
-    if (button("Ball  [Space]")) throwBall();
+    if (button("Jump  [Space]")) player_->jump();
+    if (button("Ball  [B]")) throwBall();
     if (button("Reset  [Backspace]")) reset();
     if (button("Slow  [G]", slow_)) slow_ = !slow_;
     if (button("Pause  [P]", paused_)) paused_ = !paused_;
@@ -475,7 +477,7 @@ class Demo {
     if (button("Go limp  [R]", player_->limp)) crew_->limp(*player_, !player_->limp);
     if (button("Free camera  [V]", free_)) setFree(!free_);
     ImGui::BeginDisabled(crew_->list.size() >= Crew::MOST);
-    if (button("Spawn  [N]")) spawn();
+    if (ImGui::Button("Spawn another ragdoll  [N]", {full, 0})) spawn();
     ImGui::EndDisabled();
     ImGui::SeparatorText("Teleport");
     column = 0;
@@ -483,7 +485,7 @@ class Demo {
       if (button(place.name + "  [" + char(std::toupper(place.key[0])) + "]")) teleport(place);
     if (ImGui::CollapsingHeader("Help")) {
       ImGui::PushTextWrapPos(full);
-      ImGui::TextUnformatted("W A S D walk, with Shift run. E presses the button you stand at. R lets the ragdoll go limp and back, Backspace puts everything and everyone back. The coloured gates lead "
+      ImGui::TextUnformatted("W A S D walk, with Shift run. Space jumps, B throws a ball. E presses the button you stand at. R lets the ragdoll go limp and back, Backspace puts everything and everyone back. The coloured gates lead "
                              "to the same places as the Teleport buttons.\n\nClick to punch: a ragdoll or an object that is close, or the air. Drag them to pull. Drag the background to "
                              "turn the camera, scroll to zoom. F11 fills the screen.\n\nV detaches the camera: then W A S D fly it, E and Q move it up and down, Shift makes it faster, dragging looks around "
                              "and scrolling changes the speed. V again goes back to the ragdoll.\n\nDrop a rigged .glb file on the window to play as another character.");

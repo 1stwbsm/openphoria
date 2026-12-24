@@ -67,6 +67,8 @@ to `examples/native/generated`, which `nix flake check` compares. `examples/nati
 parts of `scenes.js` and `crew.js`, which spawns and removes ragdolls. Removing one moves the last one's bodies into its place in the
 world, so everyone in the demo has the same rig.
 
+- **Jumping** (`walker.js`) turns a push on the ground into the torques of hip, knee and ankle, like walking does, so the height comes
+  from the legs. In the air it does not turn; each leg stretches for the ground below its own foot.
 - **Punching** (`walker.js`) swings the arm with the same reach that protects the head in a fall. When the fist is out, the nearest
   thing on the line from the shoulder gets the force of the slider as an impulse, a prop at most 6 m/s worth of it.
 - **Air in the tubes**: `calm` damps sideways motion, and from the point `jetFrom` on, `jet` brings everyone to one speed. That makes

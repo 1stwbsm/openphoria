@@ -1,5 +1,5 @@
 // A ragdoll that can be steered. The networks only know how to stand, fall and get up, so walking is laid over
-// them: while a direction is held, planned footsteps replace the balance network's pose. Nothing pushes the body
+// them: while a direction is held, or for a jump, planned footsteps replace the balance network's pose. Nothing pushes the body
 // along: the leg on the ground works out the torques of hip, knee and ankle that carry the weight, keep the speed and
 // balance the trunk, and the grip of the foot does the rest. The only help from outside is a weak torque that keeps the
 // hips and chest upright. A hard hit takes that away too, and the body falls like any other.
@@ -32,6 +32,12 @@ const MAX_STEP_UP = 0.3;    // of the leg's length: higher than this is an obsta
 const COCK = 0.1, SWING = 0.24, BACK = 0.22;  // a punch: seconds to draw the fist back, to swing it and to lower the arm
 const EXTRA = 0.12;         // m, the fist's size and a little help
 const HASTE = 3;            // seconds at most to turn and step up to what it means to hit
+const LEAP = 3;             // m/s at which it leaves the ground, for legs of a metre
+const DIP = 0.24, SPRING = 24, SPRING_RUNNING = 60;  // how deep it crouches for that, of its height, and how hard it pushes off, m/s^2
+const CROUCH = 0.26, CROUCH_RUNNING = 0.1, ABSORB = 0.5;  // seconds to crouch, and to straighten up after landing
+const STRAIN = 3;           // what the muscles of the legs give for it, of what they usually do
+const EAGER = 0.7;          // seconds that a jump asked for too early is remembered
+const PLANT = 0.02;         // where in its step a foot is when a runner pushes off with it, and the 0.14 after that
 const CALM = 6;             // per second, how quickly the jets stop a body from moving sideways
 const PUSH = 30;            // m/s^2, the most that the air in a tube speeds up or slows down
 
@@ -50,10 +56,13 @@ export class Walker extends Ragdoll {
 
   tubes = [];               // { points, calm, jet, jetFrom } for each tube in the world, see scenes.js
   landed = null;            // where the last punch hit; for whoever wants to show it
+  #jump = null;             // { phase: 'crouch', 'thrust', 'air' or 'land', time }: seconds in that phase
+  #eager = 0;
   #punch = null;            // { body, point, force, wait, time, arm, done }: `point` is relative to the body, unless that is -1
 
   pool = null;              // { x, z, w, d, level }: the middle, half sizes and the height of the water
 
+  get jumping() { return this.#jump !== null; }
   get walking() { return this.#gait > 0.5; }
 
   reset(position, yaw) {
@@ -62,15 +71,19 @@ export class Walker extends Ragdoll {
     if (!this.command) return;
     this.heading = yaw;
     this.#speed = this.#pace = this.#phase = this.#gait = this.#help = this.#stun = this.#react = this.#rough = this.#veer = 0;
-    this.#punch = null;
+    this.#punch = this.#jump = null;
+    this.#eager = 0;
   }
 
   hit(bone, point, impulse) {
     super.hit(bone, point, impulse);
     const jolt = len(impulse) / this._mass;
-    if (jolt > 1.6) this.#stun = STUN;
+    if (jolt > 1.6) { this.#stun = STUN; this.#jump = null; }
     if (jolt > 0.3) this.#react = REACT;
   }
+
+  // As soon as it stands on its feet. Below two thirds of its strength it could not land on them.
+  jump() { this.#eager = EAGER; }
 
   // Hits what is at a point of a body of the world, or with body -1 at a point in the world, after turning and stepping
   // up to it if need be. force: N s
@@ -173,7 +186,16 @@ export class Walker extends Ragdoll {
     const wanted = this.mode === 'balance' ? Math.hypot(...command) : 0;
     this.#stun = Math.max(0, this.#stun - DT);
     this.#react = Math.max(0, this.#react - DT);
-    if (this.mode !== 'balance') this.#speed = this.#gait = this.#help = 0;
+    if (this.mode !== 'balance') { this.#speed = this.#gait = this.#help = 0; this.#jump = null; }
+    this.#eager = Math.max(0, this.#eager - DT);
+    if (this.#eager > 0 && !this.#jump && this.mode === 'balance' && this.#react === 0 && this.strength > 0.65 && this.#onFeet() && this.#ready()) {
+      if (this.#gait === 0) {
+        const look = qrot(qyaw(this.world.rot(first + PELVIS)), [0, 0, 1]);
+        this.heading = atan2d(look[0], look[2]);
+      }
+      this.#eager = 0;
+      this.#jump = { phase: 'crouch', time: 0 };
+    }
     if (wanted > 0.05 && this.#gait === 0 && this.#react === 0) {
       const look = qrot(qyaw(this.world.rot(this._first + PELVIS)), [0, 0, 1]);
       this.heading = atan2d(look[0], look[2]);
@@ -189,7 +211,7 @@ export class Walker extends Ragdoll {
       this.#veer = clamp(this.#veer - HOLD * aside * DT, -0.5, 0.5);
       const turn = wrap(course + this.#veer - this.heading);
       // brake before turning right round
-      const rate = Math.abs(turn) > 2.2 && this.#pace > BRAKE * Math.sqrt(this._leg) ? 0 : TURN * DT;
+      const rate = this.#jump || (Math.abs(turn) > 2.2 && this.#pace > BRAKE * Math.sqrt(this._leg)) ? 0 : TURN * DT;
       this.heading = wrap(this.heading + clamp(turn, -rate, rate));
       ahead = Math.max(0.15, Math.cos(turn));
     }
@@ -205,7 +227,8 @@ export class Walker extends Ragdoll {
     const next = this.world.groundAt(mad(pelvis, look, AHEAD * this._leg)).y;
     if (this.#rough > 0 && under - next < MAX_STEP_UP * this._leg) under = Math.min(under, next);
     this.#floor = this.#help > 0 ? this.#floor + (under - this.#floor) * 0.2 : under;  // stairs feel like a ramp to the hips
-    if (this.#gait > 0) this.#step();
+    if (this.#jump) { this.#help = 1; this.#floor = under; this.#leap(); }
+    else if (this.#gait > 0) this.#step();
     if (this.#help > 0) this.#steady();
     else this.#balance = [0, 0, 0];
     if (this.#punch && (this.#punch.time > 0 || command === this.command)) this.#strike();
@@ -267,8 +290,8 @@ export class Walker extends Ragdoll {
   }
 
   // `effort` is a world torque that the motor gives besides holding the pose
-  #aim(bone, goal, gain, effort = null) {
-    const d = this.rig.skel.bones[bone], j = this.world.joints[this._joint0 + bone - 1], t = this.#gait;
+  #aim(bone, goal, gain, effort = null, t = this.#gait) {
+    const d = this.rig.skel.bones[bone], j = this.world.joints[this._joint0 + bone - 1];
     const target = goal.map((v, i) => clamp(v, d.min[i], d.max[i]));
     if (effort) {
       const turn = mul(qrotInv(this.world.rot(j.a), effort), this.strength / (d.stiffness * gain * Math.max(this.strength, 0.1)));
@@ -352,6 +375,92 @@ export class Walker extends Ragdoll {
     this.#aim(HEAD, [0, -twist, 0], 1);
   }
 
+  // Someone who runs waits until a foot has just come down in front
+  #ready() {
+    if (this.#gait === 0 || this.#speed < 0.3) return true;
+    return [0, 1].some((side) => { const p = (this.#phase + side * 0.5) % 1; return p > PLANT && p < PLANT + 0.14 && this.world.touching[this._first + THIGH[side] + 2]; });
+  }
+
+  #onFeet() { return this.world.touching[this._first + THIGH[0] + 2] || this.world.touching[this._first + THIGH[1] + 2]; }
+
+  // Crouches, pushes off with the feet, draws the legs up, and gives way when it lands
+  #leap() {
+    const p = this.#jump, { bones } = this.rig.skel, { world } = this, leg = this._leg, running = this.#speed > 0.3, push = running ? SPRING_RUNNING : SPRING;
+    const quick = Math.sqrt(leg), up = LEAP * quick * Math.min(0.4 + 0.6 * this.strength, 1), dip = (running ? CROUCH_RUNNING : CROUCH) * quick, absorb = ABSORB * quick;
+    const now = this._comVelocity(), ahead = [Math.sin(this.heading), 0, Math.cos(this.heading)], left = [ahead[2], 0, -ahead[0]];
+    const pelvis = this.bonePosition(PELVIS), height = pelvis[1] - this.#floor, center = this._centerOfMass();
+    const next = (phase) => { p.phase = phase; p.time = 0; };
+    p.time += DT;
+    if (p.phase === 'crouch' && p.time > dip) next('thrust');
+    else if (p.phase === 'thrust' && (now[1] > up - 0.5 * push * DT || (!this.#onFeet() && now[1] > 0.5 * up) || p.time > 0.4)) next('air');
+    else if (p.phase === 'air' && p.time > 0.1 && this.#onFeet() && now[1] < 0.5) next('land');
+    else if (p.phase === 'air' && p.time > 9) { this.#jump = null; return; }
+    else if (p.phase === 'land' && p.time > (running ? 0.1 * quick : absorb)) {
+      const [a, b] = THIGH.map((thigh) => dot(this.bonePosition(thigh + 2), ahead));
+      this.#phase = a > b ? 0.05 : 0.55;  // goes on with the foot in front on the ground
+      this.#pace = clamp(dot(now, ahead), 0, 3);
+      this.#jump = null;
+      return;
+    }
+    const { phase, time } = p, air = phase === 'air', thrust = phase === 'thrust';
+    const planted = THIGH.map((thigh) => !air && world.touching[this._first + thigh + 2]), feet = planted[0] + planted[1];
+
+    // the push of the legs together, per kilogram
+    let force = null, sink = 0;  // sink: how far the hips have yet to go down
+    if (feet) {
+      const low = this._stand * (phase === 'crouch' ? 1 - DIP * Math.min(time / dip, 1) : 0.8 + 0.17 * Math.min(time / absorb, 1));
+      const rise = thrust ? push : clamp(120 * (low - height) - (phase === 'crouch' ? 14 : 16) * now[1], phase === 'crouch' ? -9 : -4, 22);
+      sink = thrust ? -0.12 * leg : clamp(height - low, -0.15 * leg, 0.15 * leg);
+      // stay over the feet, or keep the speed
+      const base = mul(THIGH.reduce((sum, thigh, i) => (planted[i] ? add(sum, this.bonePosition(thigh + 2)) : sum), [0, 0, 0]), 1 / feet);
+      const lean = running ? 0 : clamp(dot(sub(center, base), ahead) - 0.05 * leg, -0.1, 0.1), aside = running ? 0 : clamp(dot(sub(center, base), left), -0.1, 0.1);
+      const most = thrust ? 3 * THRUST : THRUST, along = clamp((thrust ? 2 : 1) * DRIVE * (this.#speed - dot(now, ahead)) - 40 * lean, -THRUST, most), across = clamp(-6 * dot(now, left) - 40 * aside, -THRUST, THRUST);
+      force = add(add(mul(ahead, along), mul(left, across)), [0, Math.max(world.gravity + rise, 0), 0]);
+    }
+
+    const tilt = qrot(world.rot(this._first + PELVIS), [0, 1, 0]), pitch = -dot(tilt, ahead), roll = -dot(tilt, left);
+    for (const side of [0, 1]) {
+      const thigh = THIGH[side], shin = thigh + 1, foot = thigh + 2, out = side ? -1 : 1;
+      if (!planted[side]) {
+        // draw the legs up, and stretch them to where the feet will land
+        const hip = this.bonePosition(thigh), soil = Math.max(...[-0.25, 0, 0.25, 0.5].map((d) => world.groundAt(mad(hip, ahead, d * leg)).y));
+        const ground = pelvis[1] - soil - this._stand, soon = now[1] < 0 ? clamp(1 - (ground + now[1] * 0.16) / (0.12 * leg), 0, 1) : 0, tuck = air ? Math.min(time / 0.12, 1) * (1 - soon) : 0;
+        const fore = clamp(0.2 * dot(now, ahead) / leg, -0.6, 0.6);
+        this.#aim(thigh, [-(0.12 + fore + 1.1 * tuck + (side ? 0 : 0.2 * tuck * Math.min(this.#speed, 1))) + pitch, 0, out * WIDTH - roll], 1, null, 1);
+        this.#aim(shin, [0.25 + 1.6 * tuck, 0, 0], 1, null, 1);
+        this.#aim(foot, [thrust ? 0.5 : -0.12 + 0.3 * tuck, 0, 0], 1, null, 1);
+        continue;
+      }
+      const l1 = len(sub(bones[shin].pos, bones[thigh].pos)), l2 = len(sub(bones[foot].pos, bones[shin].pos));
+      const hip = this.bonePosition(thigh), knuckle = this.bonePosition(shin), ankle = this.bonePosition(foot), way = sub(ankle, hip);
+      // the feet stay where they are while the hips move; for the push the muscles give all they have
+      const reach = dot(way, ahead), down = Math.max(-way[1] - sink, 0.3 * leg), r = clamp(Math.hypot(reach, down), 0.4 * (l1 + l2), 0.995 * (l1 + l2));
+      const knee = PI - acosd((l1 * l1 + l2 * l2 - r * r) / (2 * l1 * l2)), forward = atan2d(reach, down) + acosd((l1 * l1 + r * r - l2 * l2) / (2 * l1 * r));
+      const across = atan2d(dot(way, left), down), share = mul(force, this._mass / feet);
+      const toe = add(ankle, mul(ahead, 0.6 * len(sub(bones[foot].tip, bones[foot].pos)))), heel = [toe[0], ankle[1], toe[2]];
+      this.#aim(thigh, [-forward + pitch, 0, across - roll], 1.3, sub(cross(sub(hip, ankle), share), mul(this.#balance, 1 / feet)), 1);
+      this.#aim(shin, [knee, 0, 0], 1.3, cross(sub(knuckle, ankle), share), 1);
+      this.#aim(foot, [forward - knee, 0, -across], 1, thrust ? cross(sub(ankle, heel), share) : null, 1);
+      for (const bone of [thigh, shin, foot]) {
+        const d = bones[bone], j = world.joints[this._joint0 + bone - 1];
+        j.maxTorque = d.torque * STRAIN * this.strength;
+        if (thrust) j.kd = d.stiffness * 0.012;
+      }
+    }
+
+    // the arms swing back, then up, and out for balance
+    const rest = bones[ARM[0]].rest;
+    const lift = phase === 'crouch' ? 0.7 * Math.min(time / 0.2, 1) : thrust ? -1.5 : air ? -0.9 : -0.4 * (1 - Math.min(time / 0.3, 1));
+    for (const side of [0, 1]) {
+      const arm = ARM[side], own = bones[arm].rest, spread = air ? 0.55 : 0;
+      this.#aim(arm, [rest[0] + lift, own[1], own[2] * (1.1 - spread)], 0.6, null, 1);
+      this.#aim(arm + 1, [bones[arm + 1].rest[0] - 0.4, 0, 0], 0.5, null, 1);
+    }
+    const bend = phase === 'crouch' ? 0.2 * Math.min(time / 0.2, 1) : air ? 0.08 : phase === 'land' ? 0.12 * (1 - Math.min(time / absorb, 1)) : 0;
+    for (const bone of [ABDOMEN, CHEST]) this.#aim(bone, [bend, 0, 0], 1.2, null, 1);
+    this.#aim(HEAD, [-bend, 0, 0], 1, null, 1);
+  }
+
   // The torques that keep the trunk upright and turn it: a part comes from outside, the rest from the planted legs.
   #steady() {
     const { world } = this, help = this.#help * this.strength, mass = this._mass, size = mass * this._leg * this._leg;
@@ -361,7 +470,7 @@ export class Walker extends Ragdoll {
     for (const [bone, share] of [[PELVIS, 1], [CHEST, 0.7]]) {
       const up = qrot(world.rot(this._first + bone), [0, 1, 0]), wish = add([0, 1, 0], mul(ahead, 0.05 * this.#speed)), spin = world.ang(this._first + bone);
       const torque = mad(mul(cross(up, wish), UPRIGHT), spin, -DAMP);
-      torque[1] = bone === PELVIS ? clamp(9 * turn, -8, 8) * this.#gait - 1.3 * spin[1] : 0;
+      torque[1] = bone === PELVIS ? clamp(9 * turn, -8, 8) * (this.#jump ? 1 : this.#gait) - 1.3 * spin[1] : 0;
       this.#twist(this._first + bone, mul(torque, OUTSIDE * size * share * help * DT));
       this.#balance = mad(this.#balance, torque, (1 - OUTSIDE) * size * share);
     }
