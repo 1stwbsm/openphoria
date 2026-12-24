@@ -13,7 +13,9 @@ for where they were hit, put their arms out when they fall, and try to get up ag
 
 ## Try it
 
-Download the demo from the [latest release](https://github.com/1stwbsm/openphoria/releases/latest): one file for Windows or Linux,
+**[Play the demo in your browser](https://1stwbsm.github.io/openphoria/)**, on a computer with a keyboard.
+
+Or download it from the [latest release](https://github.com/1stwbsm/openphoria/releases/latest): one file for Windows or Linux,
 or a zip for the browser, where you open its `index.html`. Or, from a copy of this repository:
 
 ```sh
