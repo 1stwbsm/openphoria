@@ -1,0 +1,10 @@
+/build/*
+!/build/MODEL.BIN
+/out/
+node_modules/
+__pycache__/
+*.ckpt
+/result
+/result-*
+/standalone/
+/portable/

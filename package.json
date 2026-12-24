@@ -1,0 +1,25 @@
+{
+  "name": "openphoria",
+  "version": "1.0.0",
+  "description": "Euphoria-like active ragdoll runtime",
+  "license": "MIT",
+  "private": false,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/runtime/js/index.js",
+    "./gp/*": "./src/gp/*.js",
+    "./assets/*": "./assets/*",
+    "./build/MODEL.BIN": "./build/MODEL.BIN"
+  },
+  "files": [
+    "src/gp/*.js",
+    "src/runtime/js",
+    "assets",
+    "build/MODEL.BIN"
+  ],
+  "scripts": {
+    "demo": "node examples/web/serve.mjs",
+    "test": "cmake -S . -B out && cmake --build out --config Release --parallel && ctest --test-dir out -C Release --output-on-failure"
+  }
+}

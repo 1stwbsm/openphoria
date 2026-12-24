@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>openphoria</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: light dark;
+    --panel: #fbfbfa; --text: #232527; --muted: #5d6266; --line: #d4d6d7; --button: #eeefef; --accent: #b8470b; --minus: #1f6fb0;
+    font: 13px/1.4 system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --panel: #202325; --text: #eceded; --muted: #a5aaad; --line: #42474a; --button: #2f3336; --accent: #ff9a5c; --minus: #62b0f0;
+    }
+  }
+  * { box-sizing: border-box; }
+  * { -webkit-user-select: none; user-select: none; }
+  html { -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; height: 100dvh; overflow: hidden; background: #dcdddd; color: var(--text); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none !important; }
+  :focus-visible { outline: 2px solid var(--accent); }
+  #left { position: fixed; inset: 12px auto 12px 12px; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; pointer-events: none; }
+  #left > * { pointer-events: auto; }
+  #panel, #brain, #message {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px;
+  }
+  #panel { width: 248px; min-height: 120px; overflow: auto; }
+  #brain { flex: none; width: max-content; margin: 0; padding: 8px 12px; }
+  #brain canvas { position: static; width: 452px; height: 190px; margin-top: 4px; }
+  h1 { font-size: 13px; font-weight: 600; margin: 0; }
+  #status { color: var(--muted); font-variant-numeric: tabular-nums; margin: 2px 0 10px; }
+  #buttons, #places { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  h2 { font-size: 13px; font-weight: 400; color: var(--muted); margin: 10px 0 4px; }
+  button {
+    font: inherit; color: inherit; background: var(--button); border: 1px solid var(--line); border-radius: 5px;
+    min-height: 30px; padding: 3px 8px; cursor: pointer;
+  }
+  button:hover { border-color: var(--muted); }
+  button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+  kbd { font: 11px system-ui, sans-serif; color: var(--muted); margin-left: 3px; }
+  details { margin-top: 10px; }
+  summary { cursor: pointer; color: var(--muted); padding: 2px 0; }
+  label { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 8px; margin-top: 8px; }
+  label > input[type=range] { grid-column: 1 / -1; width: 100%; margin: 0; height: 20px; }
+  input { accent-color: var(--accent); }
+  output { color: var(--muted); font-variant-numeric: tabular-nums; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  #buttons button, #places button { padding: 3px 4px; white-space: nowrap; }
+  #crew { position: sticky; bottom: -12px; background: var(--panel); padding: 1px 0 10px; margin-bottom: -10px; }
+  #cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+  .card { position: relative; }
+  .card > button:first-child { width: 100%; padding: 3px; font-size: 11px; line-height: 1.2; }
+  .card > button[aria-pressed=true] { box-shadow: 0 0 0 1px var(--accent); }
+  .card canvas { position: static; width: 100%; height: auto; aspect-ratio: 1; border-radius: 3px; margin-bottom: 3px; pointer-events: none; }
+  .away { position: absolute; top: 4px; right: 4px; min-height: 0; width: 16px; height: 16px; padding: 0; line-height: 1; opacity: 0.8; }
+  #load { width: 100%; margin-top: 10px; }
+  #help { color: var(--muted); margin: 10px 0 0; }
+  #message { position: fixed; right: 12px; bottom: 12px; max-width: min(420px, calc(100vw - 24px)); white-space: pre-wrap; overflow-wrap: anywhere; }
+  #message button { display: block; margin-top: 8px; }
+  #message.fatal { inset: 0; margin: auto; width: max-content; height: max-content; font-size: 15px; }
+  #message.fatal button, .failed #canvas, .failed #left, [hidden] { display: none; }
+  .dropping #canvas { outline: 3px dashed var(--accent); outline-offset: -10px; }
+  #prompt {
+    position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); padding: 10px 18px; font-size: 16px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  }
+  #prompt kbd { font-size: 14px; font-weight: 600; color: var(--accent); border: 1px solid var(--accent); border-radius: 4px; padding: 1px 7px; margin: 0 8px 0 0; }
+  @media (max-width: 600px) {
+    #left { inset: auto 8px calc(8px + env(safe-area-inset-bottom)) 8px; }
+    #panel { width: auto; max-height: 60dvh; padding: 10px; }
+    #brain { display: none; }
+    #panel header { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    #status { margin: 0; }
+    #buttons { grid-template-columns: repeat(4, 1fr); }
+    #buttons button { min-height: 40px; padding: 3px; }
+    #buttons #spawn { grid-column: span 3; }
+    #buttons #shove, #buttons #free, kbd { display: none; }
+    #cards { grid-template-columns: repeat(8, 1fr); }
+    details { margin-top: 6px; }
+    summary { padding: 6px 0; }
+    #message { bottom: auto; top: 8px; right: 8px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0" draggable="false" aria-label="Ragdoll scene. Arrow keys orbit, plus and minus zoom."></canvas>
+
+<div id="left">
+<section id="panel" aria-label="Controls">
+  <header>
+    <h1>openphoria</h1>
+    <div id="status">loading…</div>
+  </header>
+  <div id="buttons">
+    <button id="ball">Ball <kbd>Space</kbd></button>
+    <button id="reset">Reset <kbd>⌫</kbd></button>
+    <button id="slow" aria-pressed="false">Slow <kbd>G</kbd></button>
+    <button id="pause" aria-pressed="false">Pause <kbd>P</kbd></button>
+    <button id="shove">Shove <kbd>F</kbd></button>
+    <button id="limp" aria-pressed="false">Go limp <kbd>R</kbd></button>
+    <button id="free" aria-pressed="false">Free camera <kbd>V</kbd></button>
+    <button id="spawn" title="Spawn another ragdoll">Spawn <kbd>N</kbd></button>
+  </div>
+  <h2>Teleport</h2>
+  <div id="places"></div>
+  <details>
+    <summary>Help</summary>
+    <p id="help"><b>W A S D</b> walk, with <b>Shift</b> run. <b>E</b> presses the button you stand at. <b>R</b> lets the ragdoll go limp and back. <b>Backspace</b> puts everything and everyone back. The coloured gates lead to the same places as the Teleport buttons. Click or tap to punch: a ragdoll or an object that is close, or the air. Drag them to pull. Drag the background, right-drag or use two fingers to orbit. Scroll or pinch to zoom. <b>V</b> detaches the camera: then <b>W A S D</b> fly it, <b>E</b> and <b>Q</b> move it up and down, <b>Shift</b> makes it faster, dragging looks around and scrolling changes the speed. <b>V</b> again goes back to the ragdoll.</p>
+  </details>
+  <details id="settings">
+    <summary>Settings</summary>
+    <label>Punch and shove <output id="impulseText"></output>
+      <input id="impulse" type="range" min="20" max="250" step="5" value="90"></label>
+    <label>Strength <output id="strengthText"></output>
+      <input id="strength" type="range" min="0" max="1" step="0.05" value="1"></label>
+    <label>Help up who is stuck <input id="autoReset" type="checkbox" checked></label>
+    <button id="load">Load a rigged .glb…</button>
+    <input id="file" type="file" accept=".glb,model/gltf-binary" hidden>
+  </details>
+  <div id="crew" hidden>
+    <h2>Ragdolls</h2>
+    <div id="cards"></div>
+  </div>
+</section>
+<details id="brain" open>
+  <summary>Network: <span id="brainState"></span></summary>
+  <canvas id="brainPicture" role="img" aria-label="What the network that is in control sees, thinks and decides"></canvas>
+</details>
+</div>
+
+<button id="prompt" hidden><kbd>E</kbd><span id="promptText"></span></button>
+
+<div id="message" role="alert" hidden><span></span><button>Dismiss</button></div>
+
+<script>
+  // Not in main.js: this has to work when modules cannot load at all.
+  function showMessage(text, fatal) {
+    const box = document.getElementById('message');
+    box.hidden = !text;
+    box.firstChild.textContent = text;
+    box.classList.toggle('fatal', !!fatal);
+    document.body.classList.toggle('failed', !!fatal);
+  }
+  document.querySelector('#message button').onclick = () => showMessage('');
+  if (location.protocol === 'file:') {
+    showMessage('Browsers do not let a page opened from disk load its modules and models.\n\n' +
+      'From the repository, run\n    node examples/web/serve.mjs\nand open the address it prints.', true);
+  }
+</script>
+<script type="module" src="main.js"
+  onerror="if (location.protocol !== 'file:') showMessage('The demo scripts or the runtime in src/runtime/js could not be loaded. See the browser console.', true)"></script>
+</body>
+</html>

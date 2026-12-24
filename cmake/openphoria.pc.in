@@ -1,0 +1,10 @@
+prefix=${pcfiledir}/@pc_prefix@
+datadir=${prefix}/@pc_datadir@/openphoria
+
+Name: openphoria
+Description: @PROJECT_DESCRIPTION@
+Version: @PROJECT_VERSION@
+Cflags: -I${prefix}/@pc_includedir@
+Cflags.private: -DOPENPHORIA_STATIC
+Libs: -L${prefix}/@pc_libdir@ -lopenphoria
+Libs.private: @cxx_libs@

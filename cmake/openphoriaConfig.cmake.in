@@ -1,0 +1,5 @@
+@PACKAGE_INIT@
+# Targets: openphoria::openphoria (shared), openphoria::static.
+# openphoria_DATA_DIR holds MODEL.BIN, RIGMAP.JSON and DEFAULT.GLB.
+set_and_check(openphoria_DATA_DIR "@PACKAGE_data_dir@")
+include("${CMAKE_CURRENT_LIST_DIR}/openphoriaTargets.cmake")
