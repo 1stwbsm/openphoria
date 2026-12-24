@@ -136,6 +136,7 @@ class JsonParser {
     if (std::from_chars(start, p, v).ec != std::errc()) fail("number out of range");
 #else  // older libc++; correctly rounded too, but follows the C locale
     v = std::strtod(std::string(start, p).c_str(), nullptr);
+    if (std::isinf(v)) fail("number out of range");
 #endif
     return v;
   }
